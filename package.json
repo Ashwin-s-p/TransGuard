@@ -1,28 +1,7 @@
+
 {
-  "name": "bitflip",
+  "name": "transguard",
   "version": "1.0.0",
-  "main": "index.js",
-  "directories": {
-    "doc": "docs"
-  },
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Ashwin-engg/BitFlip.git"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/Ashwin-engg/BitFlip/issues"
-  },
-  "homepage": "https://github.com/Ashwin-engg/BitFlip#readme",
-  "description": "",
-  "dependencies": {
-    "express": "^5.2.1",
-    "mqtt": "^5.15.0",
-    "socket.io": "^4.8.3"
-  }
+  "private": true,
+  "description": "TransGuard - Intelligent Transformer Monitoring System"
 }

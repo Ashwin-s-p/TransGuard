@@ -1,32 +1,119 @@
-CNC Machine Monitoring System
 
-A smart monitoring system designed to track CNC machine operations, collect machine data, and provide real-time insights into machine performance and status. The project aims to improve operational visibility, reduce downtime, and support efficient manufacturing processes.
+# TransGuard – Intelligent Transformer Monitoring System
 
-Features:
-Real-time monitoring of CNC machine parameters
-Tracking of machine status and operational metrics
-Alert generation for abnormal machine conditions
-Dashboard/reporting for performance analysis
-Data collection and storage for historical analysis
-Scalable design for industrial IoT applications
+TransGuard is a web-based transformer monitoring platform designed to visualize transformer operating parameters, monitor protection indicators, identify abnormal conditions, and support preventive maintenance.
 
-How It Works:
-Data Collection: The system receives operational data from CNC machines or connected sensors.
-Data Processing: Collected data is processed and stored in the database for real-time and historical analysis.
-Monitoring & Alerts: The application continuously monitors machine parameters and generates alerts when abnormal conditions are detected.
-Visualization: A dashboard displays machine status, performance metrics, and reports for operators and administrators.
+## Features
 
-Getting Started
-Prerequisites:
-Python 3.x installed
-MySQL/MongoDB installed and running
-Git installed
+- Transformer oil and winding temperature monitoring
+- Oil level and load current monitoring
+- Three-phase R/Y/B voltage and current monitoring
+- Active power, apparent power, and power factor
+- Protection indicators:
+  - Buchholz relay
+  - OLTC pressure
+  - Tank pressure
+  - Oil surge relay
+  - Cooling system
+- Substation door and noise monitoring
+- Rule-based warning and critical alerts
+- Transformer analytics and maintenance insights
+- Real-time dashboard updates using Socket.IO
 
-Installation:
-Clone the repository
-Install dependencies
-Configure the database connection in the project settings.
-Run the application
+## Technology Stack
 
-License
-This project is developed for academic and learning purposes.
+### Frontend
+- React
+- TypeScript
+- Vite
+- Tailwind CSS
+- Socket.IO Client
+
+### Backend
+- Node.js
+- Express.js
+- Socket.IO
+- JavaScript
+
+## Project Structure
+
+```text
+TransGuard/
+├── backend/
+│   ├── src/
+│   │   ├── main.js
+│   │   ├── routes/
+│   │   └── services/
+│   └── test-alerts.js
+├── frontend/
+│   └── src/
+└── README.md
+```
+
+## Getting Started
+
+### 1. Start the Backend
+
+```bash
+cd backend
+npm install
+npm start
+```
+
+Backend runs at:
+
+http://localhost:5000
+
+### 2. Start the Frontend
+
+Open another terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Frontend runs at:
+
+http://localhost:5173
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/` | Backend status |
+| GET | `/api/sensors` | Latest transformer readings |
+| GET | `/api/sensors/history` | Sensor reading history |
+| GET | `/api/predict` | Rule-based condition analysis |
+
+## Testing
+
+Run backend alert tests:
+
+```bash
+cd backend
+npm test
+```
+
+Build the frontend:
+
+```bash
+cd frontend
+npm run build
+```
+
+## Current Implementation Status
+
+**Important:** The current version operates in simulation mode.
+
+- Sensor readings are simulated by the backend.
+- Alerts use illustrative, rule-based thresholds.
+- No physical transformer sensors or hardware are connected.
+- The system does not currently use a trained transformer fault-prediction model.
+
+Actual deployment requires suitable sensors, electrical isolation, calibration, protection engineering, and safety validation.
+
+## Project
+
+**TransGuard – Intelligent Transformer Monitoring System**
