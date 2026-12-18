@@ -47,9 +47,14 @@ export default function Navbar() {
             >
               <Activity className="w-6 h-6 text-white" />
             </motion.div>
-            <span className="font-bold text-lg text-primary hidden sm:block">
-              CNC AI Monitor
-            </span>
+            <div className="flex flex-col">
+  <span className="font-bold text-lg text-primary leading-tight">
+    TransGuard
+  </span>
+  <span className="text-[10px] text-gray-500 leading-tight hidden sm:block">
+    Intelligent Transformer Monitoring
+  </span>
+</div>
           </Link>
 
           {/* Desktop Navigation */}

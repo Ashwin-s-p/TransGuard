@@ -1,22 +1,30 @@
+
 const express = require("express");
 const router = express.Router();
 
-// GET all sensor data
+const {
+  getLatestData,
+  getHistory,
+} = require("../services/transformerSimulator");
+
+// GET latest transformer sensor readings
 router.get("/", (req, res) => {
   res.json({
-    message: "Sensors route working",
-    status: "OK"
+    message: "Transformer sensor data",
+    source: "SIMULATED",
+    data: getLatestData(),
   });
 });
 
-// POST sensor data
-router.post("/", (req, res) => {
-  const sensorData = req.body;
-
+// GET historical transformer readings
+router.get("/history", (req, res) => {
   res.json({
-    message: "Sensor data received",
-    data: sensorData
+    message: "Transformer sensor history",
+    source: "SIMULATED",
+    count: getHistory().length,
+    data: getHistory(),
   });
 });
 
 module.exports = router;
+

@@ -1,239 +1,644 @@
-import { useState } from "react";
-import { motion } from "framer-motion";
-import {  
+
+import { useEffect, useState } from "react";
+import { io } from "socket.io-client";
+import {
   Box,
-  //X,
   Thermometer,
+  Droplets,
   Gauge,
-  Zap, } from "lucide-react";
-//import { Button } from "@/react-app/components/ui/button";
+  Zap,
+  Activity,
+  Shield,
+  Radio,
+  Waves,
+  DoorClosed,
+  AlertTriangle,
+  CheckCircle,
+  XCircle,
+} from "lucide-react";
+
 import { Card } from "@/react-app/components/ui/card";
 import Navbar from "@/react-app/components/Navbar";
 import PageTransition from "@/react-app/components/PageTransition";
 import ScrollReveal from "@/react-app/components/ScrollReveal";
 import { cn } from "@/react-app/lib/utils";
 
-import { io } from "socket.io-client";
-import { useEffect } from "react";
+const API_URL = "http://localhost:5000";
 
-//mqtt code (IMP)
-export default function DigitalTwinPage() {
-  //const [isPanelOpen, setIsPanelOpen] = useState(false);
+interface PhaseReading {
+  voltageV: number;
+  currentA: number;
+}
 
-  const THRESHOLDS = {
-    temperature: 80,
-    vibration: 6,
-    speed: 5000,
+interface TransformerReading {
+  transformerId: string;
+  timestamp: string;
+  dataSource: string;
+  oilTemperatureC: number;
+  windingTemperatureC: number;
+  oilLevelPercent: number;
+  loadCurrentA: number;
+  phases: {
+    R: PhaseReading;
+    Y: PhaseReading;
+    B: PhaseReading;
   };
-    const [temperature, setTemperature] = useState(0);
-    const [vibration, setVibration] = useState(0);
-    const [speed, setSpeed] = useState(0);
+  activePowerKW: number;
+  apparentPowerKVA: number;
+  powerFactor: number;
+  buchholzRelay: string;
+  oltcPressure: string;
+  tankPressure: string;
+  oilSurgeRelay: string;
+  doorStatus: string;
+  noiseLevelDb: number;
+  protectionPoints: Record<string, string>;
+}
 
-    useEffect(() => {
-    const socket = io("http://127.0.0.1:5000", {
-      transports: ["websocket"],
-      reconnection: true,
+interface AlertItem {
+  parameter: string;
+  value: number | string;
+  unit?: string;
+  severity: "WARNING" | "CRITICAL";
+  message: string;
+}
+
+interface Analysis {
+  status: string;
+  alertCount: number;
+  alerts: AlertItem[];
+}
+
+function formatValue(value: number | undefined, decimals = 1) {
+  return typeof value === "number" ? value.toFixed(decimals) : "--";
+}
+
+function statusStyle(status: string) {
+  if (status === "NORMAL" || status === "CLOSED" || status === "ON") {
+    return "bg-green-100 text-green-700";
+  }
+
+  if (status === "WARNING" || status === "OPEN") {
+    return "bg-yellow-100 text-yellow-700";
+  }
+
+  if (status === "CRITICAL" || status === "TRIPPED" || status === "OFF") {
+    return "bg-red-100 text-red-700";
+  }
+
+  return "bg-gray-100 text-gray-600";
+}
+
+export default function DigitalTwinPage() {
+  const [reading, setReading] = useState<TransformerReading | null>(null);
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadLatestReading() {
+      try {
+        const response = await fetch(`${API_URL}/api/sensors`);
+
+        if (!response.ok) {
+          throw new Error("Unable to fetch transformer readings.");
+        }
+
+        const result = await response.json();
+
+        if (active && result.data) {
+          setReading(result.data);
+          setError("");
+        }
+
+        if (active) {
+          setLoading(false);
+        }
+      } catch {
+        if (active) {
+          setError(
+            "Cannot connect to the backend. Please check whether it is running."
+          );
+          setLoading(false);
+        }
+      }
+    }
+
+    async function loadAnalysis() {
+      try {
+        const response = await fetch(`${API_URL}/api/predict`);
+
+        if (!response.ok) {
+          throw new Error("Analysis request failed.");
+        }
+
+        const result = await response.json();
+
+        if (active && result.analysis) {
+          setAnalysis(result.analysis);
+        }
+      } catch (err) {
+        console.error("Unable to load transformer analysis:", err);
+      }
+    }
+
+    void loadLatestReading();
+    void loadAnalysis();
+
+    const socket = io(API_URL);
+
+    socket.on("connect", () => {
+      if (active) setConnected(true);
     });
 
-    socket.on("mqttData", (data: any) => {
-      setTemperature(Number(data.temperature));
-      setVibration(Number(data.vibration));
-      setSpeed(Number(data.spindleSpeed));
+    socket.on("disconnect", () => {
+      if (active) setConnected(false);
+    });
+
+    socket.on("connect_error", () => {
+      if (active) setConnected(false);
+    });
+
+    socket.on("transformer-update", (newReading: TransformerReading) => {
+      if (!active) return;
+
+      setReading(newReading);
+      setError("");
+      setLoading(false);
+
+      void loadAnalysis();
     });
 
     return () => {
+      active = false;
       socket.disconnect();
     };
   }, []);
 
-    /* ---------- HEALTH SCORE CALCULATION ---------- */
+  const monitoringParameters = reading
+    ? [
+        {
+          title: "Oil Temperature",
+          value: formatValue(reading.oilTemperatureC),
+          unit: "°C",
+          icon: Thermometer,
+          description: "Transformer oil temperature",
+        },
+        {
+          title: "Winding Temperature",
+          value: formatValue(reading.windingTemperatureC),
+          unit: "°C",
+          icon: Gauge,
+          description: "Winding thermal condition",
+        },
+        {
+          title: "Oil Level",
+          value: formatValue(reading.oilLevelPercent),
+          unit: "%",
+          icon: Droplets,
+          description: "Main tank oil level",
+        },
+        {
+          title: "Load Current",
+          value: formatValue(reading.loadCurrentA),
+          unit: "A",
+          icon: Activity,
+          description: "Average three-phase current",
+        },
+        {
+          title: "Active Power",
+          value: formatValue(reading.activePowerKW),
+          unit: "kW",
+          icon: Zap,
+          description: "Active electrical power",
+        },
+        {
+          title: "Noise Level",
+          value: formatValue(reading.noiseLevelDb),
+          unit: "dB",
+          icon: Waves,
+          description: "Transformer acoustic level",
+        },
+      ]
+    : [];
 
-    const calculateHealthScore = () => {
-      let score = 100;
+  const protectionParameters = reading
+    ? [
+        { name: "Buchholz Relay", status: reading.buchholzRelay },
+        { name: "OLTC Pressure", status: reading.oltcPressure },
+        { name: "Tank Pressure", status: reading.tankPressure },
+        { name: "Oil Surge Relay", status: reading.oilSurgeRelay },
+        { name: "Substation Door", status: reading.doorStatus },
+      ]
+    : [];
 
-      if (temperature > THRESHOLDS.temperature)
-        score -= ((temperature - THRESHOLDS.temperature) / THRESHOLDS.temperature) * 40;
-
-      if (vibration > THRESHOLDS.vibration)
-        score -= ((vibration - THRESHOLDS.vibration) / THRESHOLDS.vibration) * 35;
-
-      if (speed > THRESHOLDS.speed)
-        score -= ((speed - THRESHOLDS.speed) / THRESHOLDS.speed) * 25;
-
-      return Math.max(Math.round(score), 0);
-    };
-
-    const healthScore = calculateHealthScore();
-
-    /* ---------- MULTIPLE DIAGNOSIS ---------- */
-
-    const diagnoses: string[] = [];
-
-    if (temperature > THRESHOLDS.temperature) {
-      diagnoses.push("High Temperature detected – Check spindle cooling system.");
-    }
-
-    if (vibration > THRESHOLDS.vibration) {
-      diagnoses.push("Excessive Vibration – Possible bearing wear.");
-    }
-
-    if (speed > THRESHOLDS.speed) {
-      diagnoses.push("Overspeed Condition – Motor under stress.");
-    }
+  const overallStatus = analysis?.status || "UNKNOWN";
 
   return (
     <PageTransition>
       <div className="min-h-screen bg-gradient-to-b from-gray-50 to-white">
         <Navbar />
-        
-        {/* Header */}
+
         <section className="pt-24 pb-8 px-4 sm:px-6 lg:px-8">
           <div className="max-w-7xl mx-auto">
-            <motion.div 
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.4 }}
-              className="flex items-center gap-3 mb-2"
-            >
+            <div className="flex items-center gap-3 mb-3">
               <div className="w-10 h-10 rounded-lg bg-primary flex items-center justify-center">
                 <Box className="w-5 h-5 text-white" />
               </div>
-              <h1 className="text-3xl sm:text-4xl font-bold text-gray-900">Digital Twin Workspace</h1>
-            </motion.div>
-            <motion.p 
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.4, delay: 0.1 }}
-              className="text-gray-600 text-lg ml-13"
-            >
-              Real-time 3D visualization of your CNC machine with AI-powered health insights
-            </motion.p>
+
+              <h1 className="text-3xl sm:text-4xl font-bold text-gray-900">
+                Transformer Digital Twin
+              </h1>
+            </div>
+
+            <p className="text-gray-600 text-lg">
+              Transformer operating parameters, electrical measurements and
+              protection monitoring.
+            </p>
           </div>
         </section>
-            
-        {/* Main Content */}
+
         <section className="px-4 sm:px-6 lg:px-8 pb-20">
           <div className="max-w-7xl mx-auto">
-          
-          <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.2 }}
-            >
-              <Card className="h-[600px] lg:h-[700px] overflow-hidden mb-6">
-                <iframe
-                  src="/digital-twin/index.html"
-                  className="w-full h-full"
-                  style={{ border: "none" }}
-                  title="3D Digital Twin"
-                />
+
+            {/* Connection status */}
+            <Card className="p-5 mb-6 border-blue-200 bg-blue-50">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <Radio className="w-6 h-6 text-blue-600" />
+
+                  <div>
+                    <h2 className="font-semibold text-blue-900">
+                      Transformer Data Connection
+                    </h2>
+
+                    <p className="text-sm text-blue-700">
+                      {connected
+                        ? "Receiving automatic updates from the backend."
+                        : "Connecting to the transformer monitoring backend..."}
+                    </p>
+                  </div>
+                </div>
+
+                <span
+                  className={cn(
+                    "px-3 py-1 rounded-full text-xs font-semibold border",
+                    connected
+                      ? "bg-green-100 text-green-700 border-green-200"
+                      : "bg-white text-gray-600 border-gray-200"
+                  )}
+                >
+                  {connected ? "CONNECTED" : "CONNECTING"}
+                </span>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-3 text-xs text-gray-600">
+                <span>Source: SIMULATED</span>
+                <span>Transformer: {reading?.transformerId || "TX-01"}</span>
+                <span>Update interval: 3 seconds</span>
+              </div>
+            </Card>
+
+            {loading && (
+              <Card className="p-8 mb-6 text-center">
+                <p className="text-gray-600">
+                  Loading transformer readings...
+                </p>
               </Card>
-            </motion.div>
+            )}
 
+            {error && !reading && (
+              <Card className="p-6 mb-6 border-red-200 bg-red-50">
+                <div className="flex items-center gap-3 text-red-700">
+                  <XCircle className="w-6 h-6" />
+                  <p className="text-sm">{error}</p>
+                </div>
+              </Card>
+            )}
 
-            {/* Quick Stats */}
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mt-8">
-              {[
-                /*{
-                  icon: Activity,
-                  label: "Health Score",
-                  value: `${healthScore}%`,
-                  critical: healthScore < 70,
-                },*/
-                {
-                  icon: Thermometer,
-                  label: "Temperature",
-                  value: `${temperature}°C`,
-                  critical: temperature > THRESHOLDS.temperature,
-                },
-                {
-                  icon: Gauge,
-                  label: "Vibration",
-                  value: `${vibration} mm/s`,
-                  critical: vibration > THRESHOLDS.vibration,
-                },
-                {
-                  icon: Zap,
-                  label: "Spindle Speed",
-                  value: `${speed} rpm`,
-                  critical: speed > THRESHOLDS.speed,
-                },
-              ].map((stat, index) => (
-                <ScrollReveal key={index} delay={index * 0.1}>
-                  <motion.div
-                    animate={
-                      stat.critical
-                        ? { opacity: [1, 0.4, 1] }
-                        : { opacity: 1 }
-                    }
-                    transition={
-                      stat.critical
-                        ? { repeat: Infinity, duration: 1 }
-                        : {}
-                    }
-                  >
-                    <Card
+            {reading && (
+              <>
+                {/* Overall transformer condition */}
+                <Card className="p-5 mb-8">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <h2 className="text-lg font-bold text-gray-900">
+                        Transformer Health Status
+                      </h2>
+                      <p className="text-sm text-gray-500 mt-1">
+                        Rule-based threshold analysis
+                      </p>
+                    </div>
+
+                    <span
                       className={cn(
-                        "p-4 transition-all duration-300",
-                        stat.critical
-                          ? "bg-red-100 border border-red-400"
-                          : "bg-gray-50"
+                        "px-4 py-2 rounded-full text-sm font-bold",
+                        statusStyle(overallStatus)
                       )}
                     >
-                      <div className="flex items-center gap-3">
-                        <stat.icon
-                          className={cn(
-                            "w-6 h-6",
-                            stat.critical
-                              ? "text-red-600"
-                              : "text-gray-700"
-                          )}
-                        />
+                      {overallStatus}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mt-5">
+                    <div>
+                      <p className="text-sm text-gray-500">Alert Count</p>
+                      <p className="text-2xl font-bold text-gray-900">
+                        {analysis?.alertCount ?? "--"}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-sm text-gray-500">Power Factor</p>
+                      <p className="text-2xl font-bold text-gray-900">
+                        {formatValue(reading.powerFactor, 2)}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-sm text-gray-500">Apparent Power</p>
+                      <p className="text-2xl font-bold text-gray-900">
+                        {formatValue(reading.apparentPowerKVA)} kVA
+                      </p>
+                    </div>
+                  </div>
+                </Card>
+
+                {/* Transformer visualization */}
+                <ScrollReveal>
+                  <Card className="overflow-hidden mb-8">
+                    <div className="p-5 border-b border-gray-100">
+                      <h2 className="text-xl font-bold text-gray-900">
+                        Transformer Visualization
+                      </h2>
+                      <p className="text-sm text-gray-500 mt-1">
+                        Digital monitoring interface
+                      </p>
+                    </div>
+
+                    <div className="h-56 flex flex-col items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 p-6 text-center">
+                      <div className="w-20 h-20 rounded-2xl bg-white shadow-lg flex items-center justify-center mb-4">
+                        <Box className="w-12 h-12 text-primary" />
+                      </div>
+
+                      <h3 className="text-xl font-semibold text-gray-800">
+                        Transformer TX-01
+                      </h3>
+
+                      <p className="text-sm text-gray-500 mt-2">
+                        3D model visualization can be integrated in a future
+                        stage.
+                      </p>
+                    </div>
+                  </Card>
+                </ScrollReveal>
+
+                {/* Sensor parameters */}
+                <div className="mb-10">
+                  <h2 className="text-2xl font-bold text-gray-900 mb-2">
+                    Transformer Parameters
+                  </h2>
+
+                  <p className="text-gray-500 mb-5">
+                    Automatically refreshed simulated sensor readings.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {monitoringParameters.map((parameter, index) => (
+                      <ScrollReveal key={parameter.title} delay={index * 0.06}>
+                        <Card className="p-5 h-full">
+                          <div className="flex items-start justify-between">
+                            <div>
+                              <p className="text-sm text-gray-500">
+                                {parameter.title}
+                              </p>
+
+                              <div className="flex items-baseline gap-2 mt-3">
+                                <span className="text-3xl font-bold text-gray-900">
+                                  {parameter.value}
+                                </span>
+
+                                <span className="text-sm text-gray-500">
+                                  {parameter.unit}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="w-11 h-11 rounded-xl bg-primary/10 flex items-center justify-center">
+                              <parameter.icon className="w-6 h-6 text-primary" />
+                            </div>
+                          </div>
+
+                          <p className="text-xs text-gray-400 mt-4">
+                            {parameter.description}
+                          </p>
+                        </Card>
+                      </ScrollReveal>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Three-phase measurements */}
+                <div className="mb-10">
+                  <h2 className="text-2xl font-bold text-gray-900 mb-2">
+                    Three-Phase Electrical Measurements
+                  </h2>
+
+                  <p className="text-gray-500 mb-5">
+                    Individual voltage and current readings for R, Y and B
+                    phases.
+                  </p>
+
+                  <Card className="overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm text-left">
+                        <thead className="bg-gray-50 text-gray-600">
+                          <tr>
+                            <th className="p-4">Phase</th>
+                            <th className="p-4">Voltage</th>
+                            <th className="p-4">Current</th>
+                          </tr>
+                        </thead>
+
+                        <tbody>
+                          {(["R", "Y", "B"] as const).map((phase) => (
+                            <tr key={phase} className="border-t">
+                              <td className="p-4 font-bold">{phase}</td>
+                              <td className="p-4">
+                                {formatValue(reading.phases[phase].voltageV)} V
+                              </td>
+                              <td className="p-4">
+                                {formatValue(reading.phases[phase].currentA)} A
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Card>
+                </div>
+
+                {/* Protection indicators */}
+                <div className="mb-10">
+                  <h2 className="text-2xl font-bold text-gray-900 mb-2">
+                    Protection & Safety Indicators
+                  </h2>
+
+                  <p className="text-gray-500 mb-5">
+                    Relay and substation protection status.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {protectionParameters.map((parameter, index) => (
+                      <ScrollReveal key={parameter.name} delay={index * 0.06}>
+                        <Card className="p-5">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                              {index === 4 ? (
+                                <DoorClosed className="w-6 h-6 text-gray-500" />
+                              ) : (
+                                <Shield className="w-6 h-6 text-gray-500" />
+                              )}
+
+                              <span className="font-medium text-gray-800">
+                                {parameter.name}
+                              </span>
+                            </div>
+
+                            <span
+                              className={cn(
+                                "text-xs px-3 py-1 rounded-full font-semibold",
+                                statusStyle(parameter.status)
+                              )}
+                            >
+                              {parameter.status}
+                            </span>
+                          </div>
+                        </Card>
+                      </ScrollReveal>
+                    ))}
+                  </div>
+
+                  <Card className="p-5 mt-4">
+                    <h3 className="font-semibold text-gray-900 mb-4">
+                      Critical Protection Points
+                    </h3>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                      {Object.entries(reading.protectionPoints || {}).map(
+                        ([name, status]) => (
+                          <div key={name} className="flex items-center gap-2">
+                            {status === "ON" ? (
+                              <CheckCircle className="w-5 h-5 text-green-600" />
+                            ) : (
+                              <XCircle className="w-5 h-5 text-red-600" />
+                            )}
+
+                            <div>
+                              <p className="text-xs text-gray-500 capitalize">
+                                {name.replace(/([A-Z])/g, " $1")}
+                              </p>
+                              <p className="text-sm font-semibold">{status}</p>
+                            </div>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  </Card>
+                </div>
+
+                {/* Fault detection */}
+                <div className="mb-10">
+                  <h2 className="text-2xl font-bold text-gray-900 mb-2">
+                    Fault Detection & Alerts
+                  </h2>
+
+                  <p className="text-gray-500 mb-5">
+                    Alerts generated by the backend threshold analysis.
+                  </p>
+
+                  <Card className="p-5">
+                    {!analysis ? (
+                      <p className="text-sm text-gray-500">
+                        Waiting for fault analysis...
+                      </p>
+                    ) : analysis.alerts.length === 0 ? (
+                      <div className="flex items-center gap-3 text-green-700">
+                        <CheckCircle className="w-6 h-6" />
+
                         <div>
-                          <p className="text-xs text-gray-500">
-                            {stat.label}
-                          </p>
-                          <p className="text-lg font-bold">
-                            {stat.value}
-                          </p>
-                          <p className="text-[10px] text-gray-400">
-                            Threshold:{" "}
-                            {stat.label === "Temperature" && `${THRESHOLDS.temperature}°C`}
-                            {stat.label === "Vibration" && `${THRESHOLDS.vibration} mm/s`}
-                            {stat.label === "Spindle Speed" && `${THRESHOLDS.speed} rpm`}
+                          <p className="font-semibold">No active alerts</p>
+                          <p className="text-sm">
+                            All monitored parameters are within the configured
+                            demo thresholds.
                           </p>
                         </div>
                       </div>
-                    </Card>
-                  </motion.div>
-                </ScrollReveal>
-              ))}
-            </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {analysis.alerts.map((alert, index) => (
+                          <div
+                            key={`${alert.parameter}-${index}`}
+                            className={cn(
+                              "p-4 rounded-lg border",
+                              alert.severity === "CRITICAL"
+                                ? "bg-red-50 border-red-200"
+                                : "bg-yellow-50 border-yellow-200"
+                            )}
+                          >
+                            <div className="flex items-start gap-3">
+                              <AlertTriangle
+                                className={cn(
+                                  "w-5 h-5 mt-0.5",
+                                  alert.severity === "CRITICAL"
+                                    ? "text-red-600"
+                                    : "text-yellow-600"
+                                )}
+                              />
 
-            {/* MULTIPLE DIAGNOSIS PANEL */}
-            {diagnoses.length > 0 && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="mt-6"
-              >
-                <Card className="p-5 bg-red-50 border border-red-300">
-                  <h3 className="text-sm font-semibold text-red-700 mb-2">
-                    Active Diagnoses
-                  </h3>
+                              <div>
+                                <p className="font-semibold text-gray-900">
+                                  {alert.parameter} — {alert.severity}
+                                </p>
 
-                  <ul className="space-y-1 text-sm text-red-700">
-                    {diagnoses.map((item, i) => (
-                      <li key={i}>• {item}</li>
-                    ))}
-                  </ul>
-                </Card>
-              </motion.div>
+                                <p className="text-sm text-gray-600 mt-1">
+                                  {alert.message}
+                                </p>
+
+                                <p className="text-xs text-gray-500 mt-1">
+                                  Reading: {alert.value} {alert.unit || ""}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+                </div>
+
+                {/* Timestamp and disclaimer */}
+                <div className="text-center space-y-2">
+                  <p className="text-xs text-gray-500">
+                    Last reading:{" "}
+                    {new Date(reading.timestamp).toLocaleString()}
+                  </p>
+
+                  <p className="text-xs text-gray-400">
+                    Development prototype using simulated transformer data.
+                    Relay states and measurements are not connected to physical
+                    transformer hardware. Thresholds are illustrative demo
+                    values and must be configured for the actual equipment.
+                  </p>
+                </div>
+              </>
             )}
           </div>
-          </section>
-     </div>
+        </section>
+      </div>
     </PageTransition>
   );
 }
-
